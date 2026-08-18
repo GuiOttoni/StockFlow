@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/StockFlow.Api/StockFlow.Api.csproj" />
+    <Project Path="src/StockFlow.Shared/StockFlow.Shared.csproj" />
+    <Project Path="src/StockFlow.Worker/StockFlow.Worker.csproj" />
+  </Folder>
+</Solution>

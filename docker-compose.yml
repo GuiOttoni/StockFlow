@@ -1,0 +1,87 @@
+name: stockflow
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-stockflow}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-stockflow}
+      - POSTGRES_DB=${POSTGRES_DB:-stockflow}
+    ports:
+      - "5433:5432"
+    volumes:
+      - stockflow-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-stockflow} -d ${POSTGRES_DB:-stockflow}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-stockflow}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-stockflow}
+    ports:
+      - "5673:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: src/StockFlow.Api/Dockerfile
+    environment:
+      - ASPNETCORE_URLS=http://+:8080
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ConnectionStrings__Postgres=Host=postgres;Port=5432;Database=${POSTGRES_DB:-stockflow};Username=${POSTGRES_USER:-stockflow};Password=${POSTGRES_PASSWORD:-stockflow}
+      - Jwt__Secret=${JWT_SECRET:-CHANGE_ME_dev_only_super_secret_key_at_least_32_bytes_long}
+      - RabbitMq__HostName=rabbitmq
+      - RabbitMq__Port=5672
+      - RabbitMq__UserName=${RABBITMQ_USER:-stockflow}
+      - RabbitMq__Password=${RABBITMQ_PASSWORD:-stockflow}
+      - Cors__AllowedOrigins__0=http://localhost:${FRONTEND_PORT:-5173}
+    ports:
+      - "${API_PORT:-5090}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: src/StockFlow.Worker/Dockerfile
+    environment:
+      - DOTNET_ENVIRONMENT=Development
+      - ConnectionStrings__Postgres=Host=postgres;Port=5432;Database=${POSTGRES_DB:-stockflow};Username=${POSTGRES_USER:-stockflow};Password=${POSTGRES_PASSWORD:-stockflow}
+      - RabbitMq__HostName=rabbitmq
+      - RabbitMq__Port=5672
+      - RabbitMq__UserName=${RABBITMQ_USER:-stockflow}
+      - RabbitMq__Password=${RABBITMQ_PASSWORD:-stockflow}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      api:
+        condition: service_started
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        - VITE_API_BASE_URL=http://localhost:${API_PORT:-5090}
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    depends_on:
+      - api
+
+volumes:
+  stockflow-pgdata:
